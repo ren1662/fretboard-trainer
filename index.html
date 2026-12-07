@@ -550,6 +550,7 @@ const store = {
   set(k,v){ try{ localStorage.setItem(PFX+k, JSON.stringify(v)); }catch(e){} },
   del(k){ try{ localStorage.removeItem(PFX+k); }catch(e){} }
 };
+const DEV_MODE = /[?&]dev\b/.test(location.search);   // 開発用：URLに ?dev を付けたときだけ「すべて開放」が出る
 const S = Object.assign({acc:'b', nota:'abc', sound:true, se:true, bgm:true, bgmSong:'hirune', oct:true, lefty:false, unlockAll:false}, store.get('settings',{}));
 S['strings'] = NS; // 弦の数は楽器で決まる
 const saveS = ()=>store.set('settings',S);
@@ -777,7 +778,7 @@ const BGM = (()=>{
   };
 })();
 // BGMの曲もステージクリアで増える（★1以上でクリアしたステージ数）
-const bgmOpen = k => S.unlockAll || k==='hirune' || OWN.bgm.includes(k);
+const bgmOpen = k => (DEV_MODE&&S.unlockAll) || k==='hirune' || OWN.bgm.includes(k);
 const bgmUnlockedList = () => BGM.ORDER.filter(bgmOpen);
 // ブラウザの決まりで、音は最初に画面を触ったあとからしか鳴らせない
 ['pointerdown','keydown'].forEach(ev=>document.addEventListener(ev,()=>{ if(S.bgm) BGM.start(); },{passive:true}));
@@ -940,7 +941,7 @@ const PRICE = { stage:20, bgm:300, dex: k => { const i=REWARD_ORDER.indexOf(k); 
 const coinsForClear = (cleared, sc) => cleared ? [0,5,8,12][sc] : 1;   // ★1:5 ★2:8 ★3:12／失敗:1
 function addCoins(n){ COINS=Math.max(0,COINS+n); GS.set('coins',COINS); updTotal(); }
 function spend(n){ if(COINS<n) return false; addCoins(-n); return true; }
-const dexOpen = k => S.unlockAll || k==='major' || OWN.dex.includes(k);
+const dexOpen = k => (DEV_MODE&&S.unlockAll) || k==='major' || OWN.dex.includes(k);
 const dexOwnedN = () => REWARD_ORDER.filter(dexOpen).length;
 function own(kind,k){ if(!OWN[kind].includes(k)){ OWN[kind].push(k); GS.set('owned',OWN); } }
 const TRIES = (()=>{ const t=store.get('tries',{}); return { n:k=>t[k]||0, add(k){ t[k]=(t[k]||0)+1; store.set('tries',t); } }; })();
@@ -948,7 +949,7 @@ const TRIES = (()=>{ const t=store.get('tries',{}); return { n:k=>t[k]||0, add(k
 // ステージの解禁：前のステージを★2でクリア ＋ コインを払う（ワールド1は★2だけで開く）
 const stagePrice = st => st.w===0 ? 0 : PRICE.stage;
 const prevOK = st => st.i===0 || stars(ALL[st.i-1].id)>=2;
-const unlocked = st => DEV_UNLOCK_ALL || S.unlockAll || st.i===0 || (prevOK(st) && (stagePrice(st)===0 || !!(PROG[st.k]&&PROG[st.k].open)));
+const unlocked = st => DEV_UNLOCK_ALL || (DEV_MODE&&S.unlockAll) || st.i===0 || (prevOK(st) && (stagePrice(st)===0 || !!(PROG[st.k]&&PROG[st.k].open)));
 const buyable = st => !unlocked(st) && prevOK(st);
 /* ---------- リワード広告（見たい人だけが見る） ---------- */
 const AD_UNIT_REWARDED = 'ca-app-pub-3940256099942544/5224354917';   // ← いまはGoogle公式のテスト用ID。公開前に本番IDへ差し替える
@@ -1285,18 +1286,18 @@ function play(st){
   }
   function showGain(n, detail, small){
     const b=$('p-burst'); if(b){
-      const e=document.createElement('div'); e.className='pop '+(n?'ok':'ng')+(small?' sm':'')+(n>=(small?55:180)?' hot':'');
+      const e=document.createElement('div'); e.className='pop '+(n?'ok':'ng')+(small?' sm':'')+(n>=(small?75:250)?' hot':'');
       e.innerHTML = n ? `<b>+${n}</b>${G.combo>=2?`<i>${G.combo} combo</i>`:''}` : `<b>miss</b>`;
       b.querySelectorAll('.pop').forEach(x=>x.remove()); b.appendChild(e); setTimeout(()=>e.remove(), small?700:1000);
     }
     $('p-bd').textContent=detail;
   }
 
-  // 点数は答えるまでの時間だけで決まる：★3の目安の6割以内なら満点、★2の目安の2倍以上かかると最低点
+  // 点数は答えるまでの時間だけで決まる。0.3秒より速いと満点、そこから時間がたつほどなめらかに下がる（1点きざみ）
   function speedPts(ms, small){
-    const hi=small?60:200, lo=small?10:20; if(ms==null) return lo;
-    const a=fastOf(st)*600, b=goalOf(st)*2000, k=Math.min(1,Math.max(0,(ms-a)/(b-a)));
-    return Math.round((hi-(hi-lo)*k)/(small?1:5))*(small?1:5);
+    const hi=small?90:300, lo=small?5:15; if(ms==null) return lo;
+    const tau=fastOf(st)*500;                           // 音名なら1.25秒ごとに約6割に下がる
+    return Math.round(lo+(hi-lo)*Math.exp(-Math.max(0,ms-300)/tau));
   }
   function hit(ok, ms, s, f){
     if(G.done || G.lives<=0) return false;
@@ -1691,7 +1692,7 @@ function viewSet(){
       ${IS_GT?'':`<div class="setrow"><div>1オクターブ上で鳴らす<small>スマホのスピーカーで聴きやすくなります</small></div>${sw('s-oct',S.oct)}</div>`}
     </div>
     <div class="panel">
-      <div class="setrow"><div>すべてのステージを開放<small>経験者向け。好きなステージから遊べます</small></div>${sw('s-unlock',S.unlockAll)}</div>
+      ${DEV_MODE? `<div class="setrow"><div>すべて開放（開発用）<small>ステージ・図鑑・BGMをすべて開きます。?dev のときだけ表示</small></div>${sw('s-unlock',S.unlockAll)}</div>`:''}
       <div class="setrow"><div>データを初期化<small>★・スコア・苦手の記録をすべて消します</small></div><button class="btn" id="s-reset" style="padding:8px 14px;font-size:13px">初期化</button></div>
     </div>
     <div class="panel about">
@@ -1706,7 +1707,7 @@ function viewSet(){
   bind('s-lefty','lefty',t=>t.checked); bind('s-sound','sound',t=>t.checked); bind('s-se','se',t=>t.checked); bind('s-bgm','bgm',t=>t.checked);
   $('s-bgm').addEventListener('change',e=>{ e.target.checked? BGM.start() : BGM.stop(); });
   $('s-shop').onclick=()=>go('shop');
-  $('s-song').addEventListener('change',e=>{ S.bgmSong=e.target.value; saveS(); if(!S.bgm){ S.bgm=true; saveS(); $('s-bgm').checked=true; } BGM.restart(); }); if($('s-oct')) bind('s-oct','oct',t=>t.checked); bind('s-unlock','unlockAll',t=>t.checked);
+  $('s-song').addEventListener('change',e=>{ S.bgmSong=e.target.value; saveS(); if(!S.bgm){ S.bgm=true; saveS(); $('s-bgm').checked=true; } BGM.restart(); }); if($('s-oct')) bind('s-oct','oct',t=>t.checked); if($('s-unlock')) bind('s-unlock','unlockAll',t=>t.checked);
   $('s-reset').onclick=()=>{
     modal(`<h2>データを初期化しますか？</h2><p class="mute" style="font-size:14px">★・ベストスコア・苦手の記録がすべて消えます。元に戻せません。</p>
       <div class="row2"><button class="btn" id="r-no">やめる</button><button class="btn primary" id="r-yes" style="background:var(--ng);border-color:var(--ng);color:#fff">初期化する</button></div>`);
